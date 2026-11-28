@@ -40,7 +40,13 @@ static RenderContext* g_renderer = nullptr;
 
 namespace AgcDriver {
 
+#if defined(__APPLE__) && (defined(__x86_64__) || defined(_M_X64))
+// macOS x86-64 caps the system-reserved guest range at 0x0fbfffffff (see memoryAddressSpace.inc),
+// so keep the driver block at the top of that range instead of the PS5's 0x0fe0000000.
+static constexpr uint64_t DriverDmemBase = 0x0fbfe00000ull;
+#else
 static constexpr uint64_t DriverDmemBase = 0x0fe0000000ull;
+#endif
 static constexpr uint32_t DriverDmemSize = 0x200000;
 static constexpr uint32_t AgcDmemOffset  = 0x40000;
 

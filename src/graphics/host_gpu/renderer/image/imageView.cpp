@@ -313,7 +313,12 @@ vk::ImageView Image::FindView(const ImageViewInfo& view_info) {
 		usage.usage &= ~vk::ImageUsageFlagBits::eColorAttachment;
 	}
 	vk::ImageViewMinLodCreateInfoEXT min_lod {};
+#if defined(__APPLE__)
+	// MoltenVK lacks VK_EXT_image_view_min_lod; the view-level LOD clamp is dropped.
+	if (false) {
+#else
 	if (normalized.min_lod != 0) {
+#endif
 		min_lod.minLod = static_cast<float>(normalized.base_level) +
 		                 static_cast<float>(normalized.min_lod) / 256.0f;
 		usage.pNext    = &min_lod;
