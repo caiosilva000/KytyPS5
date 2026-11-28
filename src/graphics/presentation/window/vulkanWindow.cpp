@@ -214,7 +214,17 @@ static void VulkanFindPhysicalDevice(vk::Instance instance, vk::SurfaceKHR surfa
 			}
 		};
 
+#if defined(__APPLE__)
+		// MoltenVK (Metal) lacks these; log and continue instead of rejecting the only GPU.
+		const auto warn_feature = [](vk::Bool32 supported, const char* name) {
+			if (supported != VK_TRUE) {
+				LOGF("%s is not supported (MoltenVK), continuing without it\n", name);
+			}
+		};
+		warn_feature(min_lod.minLod, "image view minLod");
+#else
 		check_feature(min_lod.minLod, "image view minLod");
+#endif
 
 		check_feature(clip_control.depthClipControl, "depthClipControl");
 #if defined(__APPLE__)
@@ -236,7 +246,11 @@ static void VulkanFindPhysicalDevice(vk::Instance instance, vk::SurfaceKHR surfa
 		check_feature(features12.shaderOutputLayer, "shaderOutputLayer");
 		check_feature(features12.shaderOutputViewportIndex, "shaderOutputViewportIndex");
 		check_feature(features12.bufferDeviceAddress, "bufferDeviceAddress");
+#if defined(__APPLE__)
+		warn_feature(features12.shaderBufferInt64Atomics, "shaderBufferInt64Atomics");
+#else
 		check_feature(features12.shaderBufferInt64Atomics, "shaderBufferInt64Atomics");
+#endif
 		check_feature(features12.shaderSampledImageArrayNonUniformIndexing,
 		              "shaderSampledImageArrayNonUniformIndexing");
 		check_feature(features12.shaderStorageImageArrayNonUniformIndexing,
@@ -250,13 +264,21 @@ static void VulkanFindPhysicalDevice(vk::Instance instance, vk::SurfaceKHR surfa
 		check_feature(features12.descriptorBindingPartiallyBound,
 		              "descriptorBindingPartiallyBound");
 		check_feature(features13.robustImageAccess, "robustImageAccess");
+#if defined(__APPLE__)
+		warn_feature(robustness2.nullDescriptor, "nullDescriptor");
+#else
 		check_feature(robustness2.nullDescriptor, "nullDescriptor");
+#endif
 		check_feature(features13.dynamicRendering, "dynamicRendering");
 		check_feature(features13.synchronization2, "synchronization2");
 		check_feature(device_features2.features.sampleRateShading, "sampleRateShading");
 		check_feature(device_features2.features.depthBiasClamp, "depthBiasClamp");
 		check_feature(device_features2.features.shaderClipDistance, "shaderClipDistance");
+#if defined(__APPLE__)
+		warn_feature(device_features2.features.shaderCullDistance, "shaderCullDistance");
+#else
 		check_feature(device_features2.features.shaderCullDistance, "shaderCullDistance");
+#endif
 		check_feature(device_features2.features.largePoints, "largePoints");
 		check_feature(device_features2.features.multiViewport, "multiViewport");
 		check_feature(device_features2.features.fillModeNonSolid, "fillModeNonSolid");
@@ -485,6 +507,7 @@ static vk::Device VulkanCreateDevice(GraphicContext&          graphics,
 
 	auto features12                     = WindowContext::RequiredVulkan12Features();
 	features12.shaderSharedInt64Atomics = supported12.shaderSharedInt64Atomics;
+	features12.shaderBufferInt64Atomics = supported12.shaderBufferInt64Atomics;
 	features12.samplerFilterMinmax      = supported12.samplerFilterMinmax;
 	if (!features12.shaderSharedInt64Atomics || !workgroup_layout.workgroupMemoryExplicitLayout) {
 		Log::WriteToConsoleAndLog(fmt::format(
@@ -586,7 +609,7 @@ static vk::Device VulkanCreateDevice(GraphicContext&          graphics,
 	device_features.sampleRateShading                    = VK_TRUE;
 	device_features.depthBiasClamp                       = VK_TRUE;
 	device_features.shaderClipDistance                   = VK_TRUE;
-	device_features.shaderCullDistance                   = VK_TRUE;
+	device_features.shaderCullDistance                   = supported2.features.shaderCullDistance;
 	device_features.largePoints                          = VK_TRUE;
 	device_features.multiViewport                        = VK_TRUE;
 	device_features.fillModeNonSolid                      = VK_TRUE;
@@ -664,6 +687,8 @@ static vk::Device VulkanCreateDevice(GraphicContext&          graphics,
 	// MoltenVK lacks these extensions (see CreateVulkan).
 	create.unlink<vk::PhysicalDeviceDepthClipEnableFeaturesEXT>();
 	create.unlink<vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR>();
+	// MoltenVK exposes the extension but not the image view minLod feature.
+	create.unlink<vk::PhysicalDeviceImageViewMinLodFeaturesEXT>();
 #else
 	if (!barycentric_supported) {
 		create.unlink<vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR>();
@@ -967,14 +992,16 @@ void WindowContext::CreateVulkan() {
 
 	std::vector<const char*> device_extensions = {
 	    VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME,
-	    VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,
-	    VK_EXT_ROBUSTNESS_2_EXTENSION_NAME, "VK_KHR_maintenance1"};
+	    VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
+	    "VK_KHR_maintenance1"};
 
 #if defined(__APPLE__)
-	// MoltenVK lacks VK_EXT_depth_clip_enable; the renderer falls back to default depth clipping
-	// on macOS. It also requires VK_KHR_portability_subset per the Vulkan portability spec.
+	// MoltenVK lacks VK_EXT_depth_clip_enable and VK_EXT_image_view_min_lod; the renderer falls
+	// back to default depth clipping and drops view LOD clamps on macOS. It also requires
+	// VK_KHR_portability_subset per the Vulkan portability spec.
 	device_extensions.push_back("VK_KHR_portability_subset");
 #else
+	device_extensions.push_back(VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME);
 	device_extensions.push_back(VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME);
 #endif
 
